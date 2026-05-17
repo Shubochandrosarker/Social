@@ -11,6 +11,7 @@ import {
 import { Integration, Organization } from '@prisma/client';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { LinkedinPageProvider } from '@gitroom/nestjs-libraries/integrations/social/linkedin.page.provider';
+import { GoogleBusinessProvider } from '@gitroom/nestjs-libraries/integrations/social/google.business.provider';
 import dayjs from 'dayjs';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
@@ -361,6 +362,41 @@ export class IntegrationService {
       name: getIntegrationInformation.name,
       inBetweenSteps: false,
       token: getIntegrationInformation.access_token,
+      profile: getIntegrationInformation.username,
+    });
+
+    return { success: true };
+  }
+
+  async saveGoogleBusiness(org: string, id: string, page: string) {
+    const getIntegration = await this._integrationRepository.getIntegrationById(
+      org,
+      id
+    );
+    if (getIntegration && !getIntegration.inBetweenSteps) {
+      throw new HttpException('Invalid request', HttpStatus.BAD_REQUEST);
+    }
+
+    const googleBusiness = this._integrationManager.getSocialIntegration(
+      'google-business'
+    ) as GoogleBusinessProvider;
+
+    const getIntegrationInformation =
+      await googleBusiness.fetchLocationInformation(
+        getIntegration?.token!,
+        page
+      );
+
+    await this.checkForDeletedOnceAndUpdate(
+      org,
+      getIntegrationInformation.id
+    );
+
+    await this._integrationRepository.updateIntegration(id, {
+      picture: getIntegrationInformation.picture,
+      internalId: getIntegrationInformation.id,
+      name: getIntegrationInformation.name,
+      inBetweenSteps: false,
       profile: getIntegrationInformation.username,
     });
 
