@@ -1,0 +1,105 @@
+# Self-host stack: Postiz (this repo) + n8n + Cloudflare Tunnel.
+# Postiz is built from THIS source tree, so your Google Business Profile
+# provider is included (the official image would not have it).
+#
+# Setup:
+#   1. cp .env.docker.example .env   and fill in the values
+#   2. docker compose up -d --build
+#   3. In the Cloudflare Zero Trust dashboard, point your tunnel's public
+#      hostnames at:  social.<domain> -> http://postiz:5000
+#                     n8n.<domain>    -> http://n8n:5678
+
+services:
+  postiz:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: postiz
+    restart: always
+    env_file:
+      - .env
+    ports:
+      - '5000:5000'
+    volumes:
+      - postiz-uploads:/uploads
+    depends_on:
+      postiz-postgres:
+        condition: service_healthy
+      postiz-redis:
+        condition: service_healthy
+    networks:
+      - postiz-network
+
+  postiz-postgres:
+    image: postgres:17-alpine
+    container_name: postiz-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postiz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postiz-password}
+      POSTGRES_DB: ${POSTGRES_DB:-postiz}
+    volumes:
+      - postiz-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postiz}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - postiz-network
+
+  postiz-redis:
+    image: redis:7-alpine
+    container_name: postiz-redis
+    restart: always
+    volumes:
+      - postiz-redis:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - postiz-network
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    restart: always
+    ports:
+      - '5678:5678'
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: 5678
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: ${N8N_WEBHOOK_URL}
+      N8N_EDITOR_BASE_URL: ${N8N_WEBHOOK_URL}
+      GENERIC_TIMEZONE: ${TZ:-UTC}
+      N8N_RUNNERS_ENABLED: 'true'
+    volumes:
+      - n8n-data:/home/node/.n8n
+    networks:
+      - postiz-network
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    restart: always
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - postiz
+      - n8n
+    networks:
+      - postiz-network
+
+volumes:
+  postiz-postgres:
+  postiz-redis:
+  postiz-uploads:
+  n8n-data:
+
+networks:
+  postiz-network:
+    driver: bridge
