@@ -1,5 +1,5 @@
 {
-  "name": "Google Sheets to Postiz Scheduler",
+  "name": "Google Sheets to Wpistic Scheduler",
   "nodes": [
     {
       "parameters": {
@@ -16,7 +16,7 @@
       "name": "Every 15 Minutes",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [240, 300]
+      "position": [240, 360]
     },
     {
       "parameters": {
@@ -37,7 +37,7 @@
       "name": "Get Rows",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
-      "position": [460, 300]
+      "position": [440, 360]
     },
     {
       "parameters": {
@@ -75,18 +75,75 @@
       "name": "Only Pending Rows",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
-      "position": [680, 300]
+      "position": [640, 360]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-has-image",
+              "leftValue": "={{ $json['Image URL'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f1a00004-0000-4000-8000-000000000004",
+      "name": "Has Image?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [840, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://postiz:5000/api/public/v1/upload-from-url",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $json['Image URL'] }) }}",
+        "options": {}
+      },
+      "id": "f1a00005-0000-4000-8000-000000000005",
+      "name": "Upload Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1060, 240]
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Sheet columns expected: Content | Integration IDs | Post Date | Status\n// 'Integration IDs' may be a comma-separated list to post to several channels.\nconst row = $input.item.json;\n\nconst ids = String(row['Integration IDs'] || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (!ids.length) {\n  throw new Error('Row ' + row.row_number + ' is missing Integration IDs');\n}\n\nif (!row['Post Date']) {\n  throw new Error('Row ' + row.row_number + ' is missing Post Date');\n}\n\nconst date = new Date(row['Post Date']).toISOString();\n\nconst body = {\n  type: 'schedule',\n  shortLink: false,\n  date,\n  tags: [],\n  posts: ids.map((id) => ({\n    integration: { id },\n    value: [{ content: String(row['Content'] || ''), image: [] }],\n    settings: {},\n  })),\n};\n\nreturn { row_number: row.row_number, body };\n"
+        "jsCode": "// Re-attach the uploaded media to its original sheet row.\nconst row = $('Only Pending Rows').item.json;\nreturn { ...row, _media: { id: $json.id, path: $json.path } };\n"
       },
-      "id": "f1a00004-0000-4000-8000-000000000004",
-      "name": "Build Postiz Post",
+      "id": "f1a00006-0000-4000-8000-000000000006",
+      "name": "Attach Media",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [900, 300]
+      "position": [1260, 240]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Sheet columns expected: Content | Integration IDs | Post Date | Image URL | Status\n// 'Integration IDs' may be a comma-separated list to post to several channels.\n// 'Image URL' is optional - when present it was uploaded and is in $json._media.\nconst row = $json;\n\nconst ids = String(row['Integration IDs'] || '')\n  .split(',')\n  .map((s) => s.trim())\n  .filter(Boolean);\n\nif (!ids.length) {\n  throw new Error('Row ' + row.row_number + ' is missing Integration IDs');\n}\n\nif (!row['Post Date']) {\n  throw new Error('Row ' + row.row_number + ' is missing Post Date');\n}\n\nconst date = new Date(row['Post Date']).toISOString();\n\nconst image =\n  row._media && row._media.id\n    ? [{ id: row._media.id, path: row._media.path }]\n    : [];\n\nconst body = {\n  type: 'schedule',\n  shortLink: false,\n  date,\n  tags: [],\n  posts: ids.map((id) => ({\n    integration: { id },\n    value: [{ content: String(row['Content'] || ''), image }],\n    settings: {},\n  })),\n};\n\nreturn { row_number: row.row_number, body };\n"
+      },
+      "id": "f1a00007-0000-4000-8000-000000000007",
+      "name": "Build Wpistic Post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 360]
     },
     {
       "parameters": {
@@ -99,11 +156,11 @@
         "jsonBody": "={{ JSON.stringify($json.body) }}",
         "options": {}
       },
-      "id": "f1a00005-0000-4000-8000-000000000005",
-      "name": "Send to Postiz",
+      "id": "f1a00008-0000-4000-8000-000000000008",
+      "name": "Send to Wpistic",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1120, 300]
+      "position": [1700, 360]
     },
     {
       "parameters": {
@@ -121,18 +178,18 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "row_number": "={{ $('Build Postiz Post').item.json.row_number }}",
+            "row_number": "={{ $('Build Wpistic Post').item.json.row_number }}",
             "Status": "Scheduled"
           },
           "matchingColumns": ["row_number"]
         },
         "options": {}
       },
-      "id": "f1a00006-0000-4000-8000-000000000006",
+      "id": "f1a00009-0000-4000-8000-000000000009",
       "name": "Mark as Scheduled",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
-      "position": [1340, 300]
+      "position": [1920, 360]
     }
   ],
   "connections": {
@@ -143,12 +200,24 @@
       "main": [[{ "node": "Only Pending Rows", "type": "main", "index": 0 }]]
     },
     "Only Pending Rows": {
-      "main": [[{ "node": "Build Postiz Post", "type": "main", "index": 0 }]]
+      "main": [[{ "node": "Has Image?", "type": "main", "index": 0 }]]
     },
-    "Build Postiz Post": {
-      "main": [[{ "node": "Send to Postiz", "type": "main", "index": 0 }]]
+    "Has Image?": {
+      "main": [
+        [{ "node": "Upload Image", "type": "main", "index": 0 }],
+        [{ "node": "Build Wpistic Post", "type": "main", "index": 0 }]
+      ]
     },
-    "Send to Postiz": {
+    "Upload Image": {
+      "main": [[{ "node": "Attach Media", "type": "main", "index": 0 }]]
+    },
+    "Attach Media": {
+      "main": [[{ "node": "Build Wpistic Post", "type": "main", "index": 0 }]]
+    },
+    "Build Wpistic Post": {
+      "main": [[{ "node": "Send to Wpistic", "type": "main", "index": 0 }]]
+    },
+    "Send to Wpistic": {
       "main": [[{ "node": "Mark as Scheduled", "type": "main", "index": 0 }]]
     }
   },
