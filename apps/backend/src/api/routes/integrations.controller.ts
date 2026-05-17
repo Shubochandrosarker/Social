@@ -560,6 +560,15 @@ export class IntegrationsController {
     return this._integrationService.saveLinkedin(org.id, id, body.page);
   }
 
+  @Post('/google-business/:id')
+  async saveGoogleBusiness(
+    @Param('id') id: string,
+    @Body() body: { page: string },
+    @GetOrgFromRequest() org: Organization
+  ) {
+    return this._integrationService.saveGoogleBusiness(org.id, id, body.page);
+  }
+
   @Post('/enable')
   enableChannel(
     @GetOrgFromRequest() org: Organization,
